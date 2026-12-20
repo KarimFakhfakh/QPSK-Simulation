@@ -1,4 +1,6 @@
 # Photonic Link Simulator
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
 
 A Python toolkit that goes from **Maxwell's equations in a dielectric slab** to **bit error rate in a 56 GBaud QPSK link**:
 
