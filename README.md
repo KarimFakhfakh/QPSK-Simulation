@@ -89,15 +89,15 @@ A 56 GBaud (112 Gb/s) RRC-QPSK signal passes through a dispersive channel, then 
 
 ```
 Scripts
-    v1/
+    v1.01/
         modem.py             symbol-rate QPSK + AWGN
         validate_v1.py       verification
         figures/             saved plots
-    v1_1/
+    v1.02/
         modem_v1_1.py        RRC pulse shaping, matched filter
         validate_v1_1.py     verification
         figures/             saved plots
-    v2/
+    v2.0/
         modem_v1_1.py        modem from v1.1 (copy)
         optical_channel.py   waveguide / fibre dispersion, dispersive channel, EDC
         validate_v2.py       link study (waveguide vs fibre)
