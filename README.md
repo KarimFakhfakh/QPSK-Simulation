@@ -165,17 +165,21 @@ venv\Scripts\python.exe -m pip install -r requirements.txt
 
 # 3. test the installation: v1.0 takes a few seconds and opens no window
 cd Scripts\v1.01
-$env:MPLBACKEND="Agg"
 ..\..\venv\Scripts\python.exe validate_v1.py
-cd ..\..
 ```
 
-Run each version from its own folder (the `MPLBACKEND` setting from step 3 stays active in this window and saves PNG files without windows; run `Remove-Item Env:MPLBACKEND` to get plot windows instead):
+Run each version from its own folder
 
 ```powershell
-cd Scripts\v1.01; ..\..\venv\Scripts\python.exe validate_v1.py;   cd ..\..
-cd Scripts\v1.02; ..\..\venv\Scripts\python.exe validate_v1_1.py; cd ..\..
-cd Scripts\v2.0;  ..\..\venv\Scripts\python.exe validate_v2.py;   cd ..\..
+cd ..
+cd Scripts\v1.01
+..\..\venv\Scripts\python.exe validate_v1.py
+cd ..\..
+cd Scripts\v1.02
+..\..\venv\Scripts\python.exe validate_v1_1.py
+cd ..\..
+cd Scripts\v2.0
+..\..\venv\Scripts\python.exe validate_v2.py
 ```
 
 No git? On the repository page choose Code, then Download ZIP, extract it, and open the terminal in the extracted folder instead of the `git clone` step. Python is missing on Windows? Install it from python.org and tick "Add python.exe to PATH".
