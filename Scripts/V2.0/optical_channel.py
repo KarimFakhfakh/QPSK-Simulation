@@ -41,13 +41,51 @@ def n_silica_sellmeier(lam_um):
     return np.sqrt(n2)
 
 
-def soi_strip_dispersion_eim(w_um=0.50, h_um=0.22, lam0_um=1.55, pol="TE",
-                             include_material_dispersion=True, rel_h=2e-3):
+def soi_strip_dispersion_eim(
+    w_um=0.50,
+    h_um=0.22,
+    lam0_um=1.55,
+    pol="TE",
+    include_material_dispersion=True,
+    rel_h=2e-3,
+    dx=0.005,
+):
     """Compute n_eff, n_g, D, and beta_2 of a 2D SOI strip waveguide via EIM.
 
-    Note: EIM is an approximation for high-contrast SOI waveguides (full-vectorial
-    500x220 nm TE0 at 1550 nm gives n_eff ~ 2.447, n_g ~ 4.19; EIM gives ~ 2.50, 3.90).
+    Parameters
+    ----------
+    w_um, h_um : float
+        Waveguide width and height in micrometres.
+    lam0_um : float
+        Operating wavelength in micrometres.
+    pol : {"TE", "TM"}
+        EIM quasi-polarization.
+    include_material_dispersion : bool
+        If True, recompute silicon and silica indices at each wavelength sample.
+        If False, hold both material indices fixed at lam0_um, isolating the
+        waveguide-geometry contribution to dispersion.
+    rel_h : float
+        Relative wavelength step for the central finite differences:
+        h_lambda = rel_h * lam0_um.
+    dx : float
+        Requested lateral EIM grid step in micrometres. The EIM solver adjusts
+        it slightly, if needed, so the waveguide sidewalls fall on grid nodes.
+
+    Notes
+    -----
+    D uses a central second difference of n_eff(lambda). Its numerical value
+    must therefore be checked against both rel_h and dx. The EIM itself remains
+    an approximation for high-index-contrast SOI waveguides.
     """
+    if not np.isfinite(lam0_um) or lam0_um <= 0.0:
+        raise ValueError("lam0_um must be a positive finite wavelength.")
+    if not np.isfinite(rel_h) or not (0.0 < rel_h < 1.0):
+        raise ValueError("rel_h must be finite and between 0 and 1.")
+    if not np.isfinite(dx) or dx <= 0.0:
+        raise ValueError("dx must be a positive finite grid step in micrometres.")
+    if pol not in ("TE", "TM"):
+        raise ValueError("pol must be 'TE' or 'TM'.")
+
     h = rel_h * lam0_um
 
     def get_neff(lam):
@@ -57,10 +95,13 @@ def soi_strip_dispersion_eim(w_um=0.50, h_um=0.22, lam0_um=1.55, pol="TE",
         else:
             nc = float(n_silicon_sellmeier(lam0_um))
             ncl = float(n_silica_sellmeier(lam0_um))
-        res = E.eim(w_um, h_um, lam, nc, ncl, pol=pol, dx=0.005)
+
+        res = E.eim(w_um, h_um, lam, nc, ncl, pol=pol, dx=dx)
         if res is None or not res["modes"]:
-            raise ValueError(f"Quasi-{pol}0 is below cutoff at lambda={lam:.4f} um.")
-        return res["modes"][0][0]
+            raise ValueError(
+                f"Quasi-{pol}0 is below cutoff at lambda={lam:.6f} um."
+            )
+        return float(res["modes"][0][0])
 
     n_m = get_neff(lam0_um - h)
     n_0 = get_neff(lam0_um)

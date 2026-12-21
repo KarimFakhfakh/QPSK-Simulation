@@ -7,8 +7,9 @@ Key physical and numerical features:
      2D scalar finite-difference calculation.
   3. Checks numerical convergence of the EIM and scalar calculations.
   4. Computes dispersion lengths and L/L_D ratios from beta_2.
-  5. Checks noiseless EDC recovery and tail-padded FFT preservation.
-  6. Uses a 100-error Monte Carlo stopping rule capped at max_bits.
+  5. Validates Gaussian-pulse broadening against the analytic GVD law.
+  6. Asserts noiseless EDC recovery at 0.8 and 10 dispersion lengths.
+  7. Uses a 100-error Monte Carlo stopping rule capped at max_bits.
 
 Important model qualification:
   The scalar 2D solver is an independent scalar approximation. It is not a
@@ -55,6 +56,7 @@ ALPHA = 0.35
 FS = SYMBOL_RATE * SPS
 
 ASSUMED_SOI_LOSS_DB_CM = 1.5      # Assumed baseline, not applied in signal chain
+MAX_EDC_EVM_DB = -45.0             # Maximum allowed noiseless EDC RMS EVM
 
 
 # ----------------------------------------------------------------------
@@ -266,7 +268,411 @@ def validate_eim_against_scalar():
 
 
 # ----------------------------------------------------------------------
-# 3. Optical QPSK link simulation
+# 3. Numerical convergence of waveguide dispersion
+# ----------------------------------------------------------------------
+
+def validate_dispersion_convergence():
+    """Check sensitivity of D, beta2, and L_D to rel_h and EIM dx.
+
+    rel_h controls the wavelength increment used by the central finite
+    differences of n_eff(lambda). dx controls the lateral EIM grid step.
+
+    Both the geometry-only contribution (fixed material indices) and the
+    total dispersion (wavelength-dependent Si and SiO2 Sellmeier indices)
+    are tested.
+
+    The convergence criterion compares the two finest settings in each
+    sweep. It is a numerical sensitivity check, not an estimate of the
+    physical accuracy of the EIM model.
+    """
+
+    width_um = 0.50
+    height_um = 0.22
+    symbol_rate_hz = SYMBOL_RATE
+
+    # Wavelength-step sweep at fixed lateral EIM resolution.
+    rel_h_values = (1e-2, 5e-3, 2e-3, 1e-3, 5e-4, 2.5e-4)
+    fixed_dx = 0.005
+
+    # Lateral-grid sweep at fixed wavelength step.
+    dx_values = (0.01, 0.005, 0.0025, 0.00125)
+    fixed_rel_h = 2e-3
+
+    # The finest-step change must be below this percentage.
+    relative_tolerance_percent = 0.5
+
+    def evaluate(include_material_dispersion, rel_h, dx):
+        result = soi_strip_dispersion_eim(
+            w_um=width_um,
+            h_um=height_um,
+            lam0_um=LAM0_UM,
+            pol="TE",
+            include_material_dispersion=include_material_dispersion,
+            rel_h=rel_h,
+            dx=dx,
+        )
+
+        ld_m = dispersion_length_m(
+            symbol_rate_hz,
+            result["beta2_si"],
+        )
+
+        values = (
+            result["D_ps_nm_km"],
+            result["beta2_ps2_km"],
+            ld_m,
+        )
+
+        if not all(np.isfinite(value) for value in values):
+            raise AssertionError(
+                "Dispersion calculation returned a non-finite value "
+                f"for rel_h={rel_h:g}, dx={dx:g}."
+            )
+
+        return result, ld_m
+
+    def relative_change_percent(coarse, fine):
+        denominator = max(abs(fine), np.finfo(float).tiny)
+        return abs(fine - coarse) / denominator * 100.0
+
+    print("\n=== 1. Numerical Convergence of SOI Waveguide Dispersion ===", flush=True)
+    print(
+        f"  Geometry: {width_um * 1000:.0f} x {height_um * 1000:.0f} nm; "
+        f"wavelength: {LAM0_UM:.3f} um; polarization: quasi-TE",
+        flush=True,
+    )
+    print(
+        f"  Finest-pair relative-change criterion: "
+        f"<{relative_tolerance_percent:.2f}%",
+        flush=True,
+    )
+
+    # --------------------------------------------------------------
+    # A. Wavelength finite-difference step sensitivity
+    # --------------------------------------------------------------
+
+    for include_material in (False, True):
+        model_name = (
+            "Total dispersion (Si + SiO2 material dispersion)"
+            if include_material
+            else "Waveguide contribution only (fixed material indices)"
+        )
+
+        print(f"\n--- rel_h sweep: {model_name}; dx={fixed_dx:g} um ---", flush=True)
+        print(
+            "rel_h     h_lambda (nm)   D [ps/(nm km)]   "
+            "beta2 [ps^2/km]   L_D [m]",
+            flush=True,
+        )
+
+        rows = []
+        for rel_h in rel_h_values:
+            result, ld_m = evaluate(
+                include_material_dispersion=include_material,
+                rel_h=rel_h,
+                dx=fixed_dx,
+            )
+            rows.append(result)
+
+            print(
+                f"{rel_h:8.2e}  {rel_h * LAM0_UM * 1000:12.5f}  "
+                f"{result['D_ps_nm_km']:15.6f}  "
+                f"{result['beta2_ps2_km']:16.6f}  {ld_m:10.4f}",
+                flush=True,
+            )
+
+        d_change = relative_change_percent(
+            rows[-2]["D_ps_nm_km"],
+            rows[-1]["D_ps_nm_km"],
+        )
+        beta_change = relative_change_percent(
+            rows[-2]["beta2_ps2_km"],
+            rows[-1]["beta2_ps2_km"],
+        )
+        ld_coarse = dispersion_length_m(
+            symbol_rate_hz, rows[-2]["beta2_si"]
+        )
+        ld_fine = dispersion_length_m(
+            symbol_rate_hz, rows[-1]["beta2_si"]
+        )
+        ld_change = relative_change_percent(ld_coarse, ld_fine)
+
+        print(
+            f"  Finest-step relative changes: D={d_change:.4f}%, "
+            f"beta2={beta_change:.4f}%, L_D={ld_change:.4f}%",
+            flush=True,
+        )
+
+        if d_change >= relative_tolerance_percent:
+            raise AssertionError(
+                f"Wavelength-step convergence failed for {model_name}: "
+                f"finest-pair D change = {d_change:.4f}% "
+                f">= {relative_tolerance_percent:.2f}%."
+            )
+
+        print("  [PASS] Wavelength-step sensitivity is below the criterion.", flush=True)
+
+    # --------------------------------------------------------------
+    # B. Lateral EIM grid-step sensitivity
+    # --------------------------------------------------------------
+
+    for include_material in (False, True):
+        model_name = (
+            "Total dispersion (Si + SiO2 material dispersion)"
+            if include_material
+            else "Waveguide contribution only (fixed material indices)"
+        )
+
+        print(
+            f"\n--- dx sweep: {model_name}; rel_h={fixed_rel_h:g} ---",
+            flush=True,
+        )
+        print(
+            "dx (um)   D [ps/(nm km)]   beta2 [ps^2/km]   L_D [m]",
+            flush=True,
+        )
+
+        rows = []
+        for dx in dx_values:
+            result, ld_m = evaluate(
+                include_material_dispersion=include_material,
+                rel_h=fixed_rel_h,
+                dx=dx,
+            )
+            rows.append(result)
+
+            print(
+                f"{dx:7.5f}  {result['D_ps_nm_km']:15.6f}  "
+                f"{result['beta2_ps2_km']:16.6f}  {ld_m:10.4f}",
+                flush=True,
+            )
+
+        d_change = relative_change_percent(
+            rows[-2]["D_ps_nm_km"],
+            rows[-1]["D_ps_nm_km"],
+        )
+        beta_change = relative_change_percent(
+            rows[-2]["beta2_ps2_km"],
+            rows[-1]["beta2_ps2_km"],
+        )
+        ld_coarse = dispersion_length_m(
+            symbol_rate_hz, rows[-2]["beta2_si"]
+        )
+        ld_fine = dispersion_length_m(
+            symbol_rate_hz, rows[-1]["beta2_si"]
+        )
+        ld_change = relative_change_percent(ld_coarse, ld_fine)
+
+        print(
+            f"  Finest-grid relative changes: D={d_change:.4f}%, "
+            f"beta2={beta_change:.4f}%, L_D={ld_change:.4f}%",
+            flush=True,
+        )
+
+        if d_change >= relative_tolerance_percent:
+            raise AssertionError(
+                f"Spatial-grid convergence failed for {model_name}: "
+                f"finest-pair D change = {d_change:.4f}% "
+                f">= {relative_tolerance_percent:.2f}%."
+            )
+
+        print("  [PASS] Spatial-grid sensitivity is below the criterion.", flush=True)
+
+    print(
+        "\n  [NOTE] The fixed-index waveguide-only D is much smaller than "
+        "the total material-plus-waveguide D. Its relative sensitivity can "
+        "therefore be larger even when the total dispersion is stable.",
+        flush=True,
+    )
+    print(
+        "  [PASS] Dispersion wavelength-step and spatial-grid checks completed.",
+        flush=True,
+    )
+
+
+# ----------------------------------------------------------------------
+# 4. Gaussian-pulse broadening validation
+# ----------------------------------------------------------------------
+
+def validate_gaussian_pulse_broadening():
+    """Validate the FFT dispersion filter against analytic Gaussian broadening.
+
+    Input field envelope:
+        A(0, t) = exp[-t^2 / (2 T0^2)]
+
+    Its intensity is Gaussian with RMS width T0 / sqrt(2). Under
+    second-order chromatic dispersion, the width parameter follows:
+        T(L) = T0 * sqrt(1 + (L / LD_gaussian)^2)
+        LD_gaussian = T0^2 / abs(beta2)
+
+    The comparison uses the ratio of intensity-weighted RMS temporal widths,
+    which follows the same broadening factor. This is separate from the
+    symbol-rate dispersion length used by the QPSK link study.
+    """
+
+    # Use the SSMF beta2 already used by the optical-link study.
+    fiber = ssmf_dispersion(LAM0_UM, D_ps_nm_km=17.0)
+    beta2_si = float(fiber["beta2_si"])
+
+    if not np.isfinite(beta2_si) or beta2_si == 0.0:
+        raise AssertionError(
+            f"Invalid beta2 for Gaussian broadening test: {beta2_si}"
+        )
+
+    # The Gaussian is sampled at the link's actual simulation sample rate.
+    t0_s = 25.0e-12
+    n_samples = 8192
+    sample_indices = np.arange(n_samples, dtype=float)
+    center_index = 0.5 * (n_samples - 1)
+    time_s = (sample_indices - center_index) / FS
+
+    input_field = np.exp(-0.5 * (time_s / t0_s) ** 2).astype(complex)
+    input_power = float(np.sum(np.abs(input_field) ** 2))
+
+    if not np.isfinite(input_power) or input_power <= 0.0:
+        raise AssertionError("Gaussian input pulse has invalid energy.")
+
+    def intensity_rms_width(field, center_sample):
+        """Return intensity-weighted temporal RMS width in seconds."""
+        intensity = np.abs(field) ** 2
+        total = float(np.sum(intensity))
+
+        if not np.isfinite(total) or total <= 0.0:
+            raise AssertionError("Gaussian pulse has invalid or zero output energy.")
+
+        t = (np.arange(field.size, dtype=float) - center_sample) / FS
+        centroid = float(np.sum(t * intensity) / total)
+        variance = float(np.sum((t - centroid) ** 2 * intensity) / total)
+
+        if not np.isfinite(variance) or variance <= 0.0:
+            raise AssertionError(f"Invalid Gaussian temporal variance: {variance}")
+
+        return np.sqrt(variance), total
+
+    input_rms_s, _ = intensity_rms_width(input_field, center_index)
+    gaussian_ld_m = t0_s ** 2 / abs(beta2_si)
+
+    distance_multipliers = (0.0, 0.5, 1.0, 2.0)
+    width_tolerance_percent = 0.5
+    energy_tolerance_relative = 1e-6
+    edge_energy_tolerance = 1e-8
+
+    print("\n=== 2. Gaussian Pulse Broadening Validation ===", flush=True)
+    print("  Channel: standard single-mode fibre at 1550 nm", flush=True)
+    print(f"  beta2 = {fiber['beta2_ps2_km']:+.4f} ps^2/km", flush=True)
+    print(f"  Sampling frequency = {FS / 1e9:.3f} GHz", flush=True)
+    print(f"  Gaussian field parameter T0 = {t0_s * 1e12:.2f} ps", flush=True)
+    print(
+        f"  Gaussian dispersion length T0^2/|beta2| = "
+        f"{gaussian_ld_m / 1e3:.4f} km",
+        flush=True,
+    )
+    print(
+        f"  Width criterion: relative error < {width_tolerance_percent:.2f}%",
+        flush=True,
+    )
+    print(
+        "L/LD   Length (km)   Measured width ratio   Theory ratio   "
+        "Width error (%)   Energy error",
+        flush=True,
+    )
+
+    for multiplier in distance_multipliers:
+        length_m = multiplier * gaussian_ld_m
+        guard = dispersion_guard_samples(FS, beta2_si, length_m)
+
+        output_field = apply_chromatic_dispersion(
+            input_field,
+            FS,
+            beta2_si,
+            length_m,
+            pad_guard=guard,
+        )
+
+        expected_size = n_samples + 2 * guard
+        if output_field.size != expected_size:
+            raise AssertionError(
+                f"Dispersion output length at {multiplier:.1f} LD is "
+                f"{output_field.size}; expected {expected_size}."
+            )
+
+        output_center_index = center_index + guard
+        output_rms_s, output_power = intensity_rms_width(
+            output_field,
+            output_center_index,
+        )
+
+        measured_ratio = output_rms_s / input_rms_s
+        theory_ratio = np.sqrt(1.0 + multiplier ** 2)
+        width_error_percent = (
+            abs(measured_ratio - theory_ratio) / theory_ratio * 100.0
+        )
+        energy_error_relative = abs(output_power / input_power - 1.0)
+
+        if not np.isfinite(measured_ratio) or not np.isfinite(width_error_percent):
+            raise AssertionError(
+                f"Non-finite Gaussian broadening result at {multiplier:.1f} LD."
+            )
+
+        if width_error_percent >= width_tolerance_percent:
+            raise AssertionError(
+                f"Gaussian broadening validation FAILED at {multiplier:.1f} LD: "
+                f"measured ratio = {measured_ratio:.8f}, "
+                f"theory = {theory_ratio:.8f}, "
+                f"relative error = {width_error_percent:.4f}% "
+                f">= {width_tolerance_percent:.2f}%."
+            )
+
+        if energy_error_relative >= energy_tolerance_relative:
+            raise AssertionError(
+                f"Gaussian pulse energy conservation FAILED at {multiplier:.1f} LD: "
+                f"relative energy error = {energy_error_relative:.3e}."
+            )
+
+        # Check that the added guard region contains the dispersed pulse tails.
+        edge_energy_fraction = 0.0
+        if guard > 0:
+            edge_samples = max(1, guard // 4)
+            edge_energy = (
+                np.sum(np.abs(output_field[:edge_samples]) ** 2)
+                + np.sum(np.abs(output_field[-edge_samples:]) ** 2)
+            )
+            edge_energy_fraction = float(edge_energy / output_power)
+
+            if edge_energy_fraction >= edge_energy_tolerance:
+                raise AssertionError(
+                    f"Gaussian pulse tails approach the padded boundaries at "
+                    f"{multiplier:.1f} LD: edge-energy fraction = "
+                    f"{edge_energy_fraction:.3e}."
+                )
+
+        print(
+            f"{multiplier:4.1f}   {length_m / 1e3:10.4f}   "
+            f"{measured_ratio:20.8f}   {theory_ratio:12.8f}   "
+            f"{width_error_percent:14.6f}   {energy_error_relative:.3e}",
+            flush=True,
+        )
+
+    print(
+        "  [PASS] FFT dispersion reproduces Gaussian pulse broadening "
+        "within the specified tolerance.",
+        flush=True,
+    )
+    print(
+        "  [PASS] Pulse energy is conserved and padded tails remain negligible.",
+        flush=True,
+    )
+    print(
+        "  [NOTE] T0^2/|beta2| is the Gaussian pulse's dispersion length; "
+        "it is not the symbol-rate dispersion length reported for the QPSK link.",
+        flush=True,
+    )
+
+    return True
+
+
+# ----------------------------------------------------------------------
+# 5. Optical QPSK link simulation
 # ----------------------------------------------------------------------
 
 def simulate_optical_qpsk(
@@ -314,7 +720,7 @@ def simulate_optical_qpsk(
 
 
 # ----------------------------------------------------------------------
-# 4. Monte Carlo BER with error-count stopping
+# 6. Monte Carlo BER with error-count stopping
 # ----------------------------------------------------------------------
 
 def monte_carlo_ber_stopping(
@@ -360,7 +766,7 @@ def monte_carlo_ber_stopping(
 
 
 # ----------------------------------------------------------------------
-# 5. Main V2.0 validation
+# 7. Main V2.0 validation
 # ----------------------------------------------------------------------
 
 def run_v2():
@@ -369,7 +775,13 @@ def run_v2():
     # 0. Independent EIM and scalar-solver validation.
     validate_eim_against_scalar()
 
-    # 1. SOI 500 x 220 nm strip dispersion.
+    # 1. Numerical sensitivity of the second wavelength derivative.
+    validate_dispersion_convergence()
+
+    # 2. Independent Gaussian-pulse broadening check of the FFT channel.
+    validate_gaussian_pulse_broadening()
+
+    # 3. SOI 500 x 220 nm strip dispersion.
     soi_wg_only = soi_strip_dispersion_eim(
         0.50, 0.22, LAM0_UM, "TE", include_material_dispersion=False
     )
@@ -384,7 +796,7 @@ def run_v2():
     L_chip_min, L_chip_mid, L_chip_max = 0.01, 0.05, 0.10
     loss_mid_db = ASSUMED_SOI_LOSS_DB_CM * (L_chip_mid * 100.0)
 
-    print("\n=== 1. SOI 500x220 nm Strip Waveguide (2D EIM Approximation at 1550 nm) ===")
+    print("\n=== 3. SOI 500x220 nm Strip Waveguide (2D EIM Approximation at 1550 nm) ===")
     print("  [Note: Full-vectorial benchmark is n_eff ~ 2.447, n_g ~ 4.19; EIM is approximate at high contrast]")
     print(
         f"  Waveguide-only (fixed n): n_eff = {soi_wg_only['n_eff']:.4f}, "
@@ -410,32 +822,81 @@ def run_v2():
         "-> dispersion penalty is negligible; EDC unnecessary.\n"
     )
 
-    # 2. Standard single-mode fibre.
-    print("=== 2. Standard Single-Mode Silica Fiber (SSMF @ 1550 nm, D = +17 ps/(nm*km)) ===")
+    # 4. Standard single-mode fibre.
+    print("=== 4. Standard Single-Mode Silica Fiber (SSMF @ 1550 nm, D = +17 ps/(nm*km)) ===")
     print(
         f"  beta2 = {fiber['beta2_ps2_km']:+.2f} ps^2/km | "
         f"Dispersion Length L_D (@ 56 GBaud) = {L_D_fiber / 1e3:.2f} km\n"
     )
 
-    # 3. Noiseless EDC sanity check (unitary inverse by construction).
-    print("=== 3. Noiseless EDC Sanity Check (Unitary Inverse by Construction) ===")
+    # 5. Noiseless EDC sanity check (unitary inverse by construction).
+    print("=== 5. Noiseless EDC Sanity Check (Unitary Inverse by Construction) ===")
+    print(
+        f"  Acceptance criterion: normalized RMS EVM < {MAX_EDC_EVM_DB:.1f} dB"
+    )
+
+    n_edc_bits = 10_000
+    tx_ref = gray_modulate(
+        generate_bits(n_edc_bits, np.random.default_rng(7))
+    )
+    tx_reference_power = float(np.mean(np.abs(tx_ref) ** 2))
+
+    if not np.isfinite(tx_reference_power) or tx_reference_power <= 0.0:
+        raise AssertionError(
+            f"Invalid reference-symbol power for EDC validation: "
+            f"{tx_reference_power}"
+        )
+
     for mult in (0.8, 10.0):
         _, _, _, rx_edc = simulate_optical_qpsk(
-            10_000,
+            n_edc_bits,
             eb_n0_db=None,
             beta2_si=fiber["beta2_si"],
             length_m=mult * L_D_fiber,
             use_edc=True,
             seed=7,
         )
-        tx_ref = gray_modulate(generate_bits(10_000, np.random.default_rng(7)))
-        evm_db = 20.0 * np.log10(
-            np.sqrt(np.mean(np.abs(rx_edc - tx_ref) ** 2))
+
+        if rx_edc.shape != tx_ref.shape:
+            raise AssertionError(
+                f"EDC at {mult:.1f} L_D returned {rx_edc.size} symbols; "
+                f"expected {tx_ref.size}. Check dispersion padding and receiver alignment."
+            )
+
+        evm_rms = np.sqrt(
+            np.mean(np.abs(rx_edc - tx_ref) ** 2)
+            / tx_reference_power
         )
+
+        if not np.isfinite(evm_rms) or evm_rms < 0.0:
+            raise AssertionError(
+                f"EDC at {mult:.1f} L_D produced invalid RMS EVM: {evm_rms}"
+            )
+
+        evm_db = 20.0 * np.log10(evm_rms)
+
+        if not np.isfinite(evm_db):
+            raise AssertionError(
+                f"EDC at {mult:.1f} L_D produced non-finite EVM: {evm_db} dB"
+            )
+
+        if evm_db >= MAX_EDC_EVM_DB:
+            raise AssertionError(
+                f"Noiseless EDC validation FAILED at {mult:.1f} L_D: "
+                f"EVM = {evm_db:.2f} dB; required < {MAX_EDC_EVM_DB:.1f} dB."
+            )
+
         print(
-            f"  L = {mult:4.1f} L_D ({mult * L_D_fiber / 1e3:6.2f} km) "
-            f"+ Tail-Padded EDC -> Noiseless EVM = {evm_db:.2f} dB"
+            f"  [PASS] L = {mult:4.1f} L_D "
+            f"({mult * L_D_fiber / 1e3:6.2f} km): "
+            f"normalized RMS EVM = {evm_db:.2f} dB "
+            f"(threshold: < {MAX_EDC_EVM_DB:.1f} dB)"
         )
+
+    print(
+        "  [NOTE] This verifies numerical inverse recovery in the ideal "
+        "linear dispersion-before-AWGN model; it is not a real-world EDC performance claim."
+    )
 
     # Figure 1: SOI waveguide dispersion.
     lams = np.linspace(1.50, 1.60, 35)
@@ -508,7 +969,7 @@ def run_v2():
 
     # Figure 3: BER waterfall.
     print(
-        "\n=== 4. Monte Carlo BER Sweeps "
+        "\n=== 6. Monte Carlo BER Sweeps "
         "(min_errors = 100, max_bits = 15M; may take 1-3 min) ==="
     )
 
@@ -629,7 +1090,7 @@ def run_v2():
 
 
 # ----------------------------------------------------------------------
-# 6. Script entry point
+# 8. Script entry point
 # ----------------------------------------------------------------------
 
 if __name__ == "__main__":
