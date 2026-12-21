@@ -234,9 +234,9 @@ The PNG files are written to the `figures/` folder next to the script.
 
 ## Roadmap
 
-- Laser phase noise and carrier recovery (Viterbi-Viterbi), with the penalty compared against theory.
+- Laser phase noise and carrier recovery, with the penalty compared against theory.
 - Adaptive equalisation instead of ideal EDC.
-- A propagation-loss model (substrate leakage and sidewall roughness) in place of the assumed 1.5 dB/cm.
+- A propagation-loss model in place of the assumed 1.5 dB/cm.
 - Compare dispersion against a full-vectorial open-source mode solver.
 
 ---
@@ -245,12 +245,13 @@ The PNG files are written to the `figures/` folder next to the script.
 
 - C. D. Salzberg and J. J. Villa, "Infrared refractive indexes of silicon, germanium and modified selenium glass," J. Opt. Soc. Am. 47, 244 (1957), Sellmeier data for silicon.
 - I. H. Malitson, "Interspecimen comparison of the refractive index of fused silica," J. Opt. Soc. Am. 55, 1205 (1965), Sellmeier data for silica.
+- https://semiengineering.com/wp-content/uploads/2026/10/eBook-Photonics-2026.pdf
 
 ---
 
 ## Author and development notes
 
-Written by Karim Fakhfakh ([@KarimFakhfakh](https://github.com/KarimFakhfakh)) as a learning and portfolio project. The code was developed with AI assistance (Claude, from Anthropic) for design discussion, code review and numerical cross-checks; all results above were reproduced by running the scripts in this repository.
+Written by Karim Fakhfakh ([@KarimFakhfakh](https://github.com/KarimFakhfakh)) as a learning and portfolio project. The code was developed with AI assistance for design discussion, code review and numerical cross-checks; all results above were reproduced by running the scripts in this repository.
 
 ## License
 
