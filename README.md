@@ -88,23 +88,25 @@ A 56 GBaud (112 Gb/s) RRC-QPSK signal passes through a dispersive channel, then 
 ## Repository layout
 
 ```
-v1/
-    modem.py             symbol-rate QPSK + AWGN
-    validate_v1.py       verification
-    figures/             saved plots
-v1_1/
-    modem_v1_1.py        RRC pulse shaping, matched filter
-    validate_v1_1.py     verification
-    figures/             saved plots
-v2/
-    modem_v1_1.py        modem from v1.1 (copy)
-    optical_channel.py   waveguide / fibre dispersion, dispersive channel, EDC
-    validate_v2.py       link study (waveguide vs fibre)
-    solver.py            1D slab mode solver (copied from Optical-Waveguide-Simulation)
-    eim.py               effective-index method (copied from Optical-Waveguide-Simulation)
-    figures/             saved plots
-requirements.txt         numpy, scipy, matplotlib
-LICENSE                  MIT
+Scripts
+    v1/
+        modem.py             symbol-rate QPSK + AWGN
+        validate_v1.py       verification
+        figures/             saved plots
+    v1_1/
+        modem_v1_1.py        RRC pulse shaping, matched filter
+        validate_v1_1.py     verification
+        figures/             saved plots
+    v2/
+        modem_v1_1.py        modem from v1.1 (copy)
+        optical_channel.py   waveguide / fibre dispersion, dispersive channel, EDC
+        validate_v2.py       link study (waveguide vs fibre)
+        solver.py            1D slab mode solver (copied from Optical-Waveguide-Simulation)
+        eim.py               effective-index method (copied from Optical-Waveguide-Simulation)
+        figures/             saved plots
+
+requirements.txt             numpy, scipy, matplotlib
+LICENSE                      MIT
 README.md
 ```
 
