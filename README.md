@@ -131,11 +131,6 @@ cd QPSK-Simulation
 python3 -m venv venv
 source venv/bin/activate
 python -m pip install -r requirements.txt
-
-# 3. test the installation: v1.0 takes a few seconds and opens no window
-cd Scripts/v1.01
-MPLBACKEND=Agg python validate_v1.py
-cd ../..
 ```
 
 On Ubuntu or Debian, if `python3 -m venv` fails with "ensurepip is not available", run `sudo apt install python3-venv` first. In a new terminal, activate the environment again with `source venv/bin/activate` (from the main folder) before running anything.
@@ -143,46 +138,18 @@ On Ubuntu or Debian, if `python3 -m venv` fails with "ensurepip is not available
 Run each version from its own folder:
 
 ```bash
-cd Scripts/v1.01 && python validate_v1.py   && cd ../..     # v1.0
-cd Scripts/v1.02 && python validate_v1_1.py && cd ../..     # v1.1
-cd Scripts/v2.0  && python validate_v2.py   && cd ../..     # v2.0, waveguide and fibre link (about 2 minutes)
+cd Scripts/V1.01
+python3 validate_v1.py
+cd ../..
+cd Scripts/V1.02
+python3 validate_v1_1.py
+cd ../..
+cd Scripts/V2.0
+python3 validate_v2.py
+cd ../..
 ```
 
 Each script prints its tables and then opens its plots in windows. To only save the PNG files in the version's `figures/` folder, without windows, put `MPLBACKEND=Agg` in front of the command, as in step 3.
-
-### If you're on Windows PowerShell
-
-On Windows, use `py` (not `python3`) and backslashes. `source` does not exist in PowerShell. The commands below call the environment's Python directly, so you never need to activate it and script permissions are not an issue.
-
-```powershell
-# 1. get the code
-git clone https://github.com/KarimFakhfakh/QPSK-Simulation.git
-cd QPSK-Simulation
-
-# 2. create the environment and install the packages (main folder)
-py -m venv venv
-venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# 3. test the installation: v1.0 takes a few seconds and opens no window
-cd Scripts\v1.01
-..\..\venv\Scripts\python.exe validate_v1.py
-```
-
-Run each version from its own folder
-
-```powershell
-cd ..
-cd Scripts\v1.01
-..\..\venv\Scripts\python.exe validate_v1.py
-cd ..\..
-cd Scripts\v1.02
-..\..\venv\Scripts\python.exe validate_v1_1.py
-cd ..\..
-cd Scripts\v2.0
-..\..\venv\Scripts\python.exe validate_v2.py
-```
-
-No git? On the repository page choose Code, then Download ZIP, extract it, and open the terminal in the extracted folder instead of the `git clone` step. Python is missing on Windows? Install it from python.org and tick "Add python.exe to PATH".
 
 ### Check that it works
 
