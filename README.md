@@ -1,487 +1,199 @@
-# QPSK Simulator
+# QPSK Simulation
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-A Python simulator of a QPSK link, built in three versions: from a symbol-rate modem over AWGN, to an oversampled root-raised-cosine (RRC) transceiver, to a **dispersive optical link** that applies the chromatic dispersion of a silicon waveguide and of optical fibre to a 56 GBaud signal.
+A Python QPSK simulator developed in three stages: a symbol-rate modem over AWGN, an oversampled RRC-shaped transceiver, and a 56-GBaud dispersive optical-link model comparing a silicon-on-insulator (SOI) waveguide with standard single-mode fibre.
 
-**Main finding.** At 56 GBaud, chromatic dispersion in an on-chip silicon waveguide is negligible: its dispersion length is a few hundred metres, while a chip is centimetres long (L / L_D of about 1e-4). Over standard single-mode fibre the same signal is badly distorted after a few kilometres and needs electronic dispersion compensation (EDC).
+The project combines digital communications, signal processing, numerical waveguide modelling, chromatic dispersion, and Monte Carlo BER analysis. The validation scripts compare simulations with analytical QPSK theory and test numerical properties of the signal-processing and dispersion models.
 
-Every stage is checked against an exact result or an independent method. Approximations are stated in [Limitations](#limitations).
+## Project structure
 
----
+Each version is kept in its own directory and can be run independently from that directory.
 
-## Contents
-
-- [Version history](#version-history)
-- [Validation results](#validation-results)
-- [The link study (v2)](#the-link-study-v2)
-- [Repository layout](#repository-layout)
-- [Installation and usage](#installation-and-usage)
-- [Troubleshooting](#troubleshooting)
-- [Method in brief](#method-in-brief)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [References](#references)
-
----
-
-## Version history
-
-Each version lives in its own folder and is a self-contained, runnable snapshot. Run the scripts from inside the folder.
-
-| Folder | What it adds | Main files | Check it with |
+| Directory | Version | Main additions | Main validation script |
 |---|---|---|---|
-| [`Scripts/v1.01/`](Scripts/v1.01) | Symbol-rate Gray-coded QPSK over complex AWGN. Monte Carlo BER and SER against the exact formula. | `modem.py` | `validate_v1.py` |
-| [`Scripts/v1.02/`](Scripts/v1.02) | Oversampled chain with RRC pulse shaping and a matched filter. Nyquist zero-ISI, EVM and eye-diagram checks. | `modem_v1_1.py` | `validate_v1_1.py` |
-| [`Scripts/v2.0/`](Scripts/v2.0) | A dispersive channel built from a waveguide mode solver: silicon waveguide against fibre at 56 GBaud, with ideal EDC. **Latest version.** | `optical_channel.py`, `solver.py`, `eim.py` | `validate_v2.py` |
+| [`Scripts/V1.01/`](Scripts/V1.01/) | V1.0 | Gray-coded QPSK over complex AWGN; BER and SER against analytical theory | `validate_v1.py` |
+| [`Scripts/V1.02/`](Scripts/V1.02/) | V1.1 | Oversampling, root-raised-cosine (RRC) pulse shaping, matched filtering, eye diagrams | `validate_v1_1.py` |
+| [`Scripts/V2.0/`](Scripts/V2.0/) | V2.0 | SOI waveguide and fibre dispersion, effective-index modelling, FFT propagation, ideal electronic dispersion compensation (EDC) | `validate_v2.py` |
 
-Version 2.0 builds on v1.1, so `Scripts/v2.0/` contains its own copy of `modem_v1_1.py`. The duplication is deliberate: each folder runs without the others.
-
----
+V2.0 contains its own copy of `modem_v1_1.py`, so it does not depend on importing files from V1.02. The `eim.py` and `solver.py` files are included so that the waveguide calculations are self-contained within this repository.
 
 ## Validation results
 
-### v1.0: symbol-rate QPSK
-| Check | Result |
-|---|---|
-| Constellation energy and Gray mapping | Es = 1, noiseless round trip exact |
-| BER and SER vs exact 0.5 erfc(sqrt(Eb/N0)), 0 to 11 dB | agree within Monte Carlo statistics |
+### V1.0 — Symbol-rate QPSK over AWGN
 
-![v1.0 BER and SER versus exact theory](Scripts/v1.01/figures/v1_ber.png)
-![v1.0 constellations at three noise levels](Scripts/v1.01/figures/v1_constellations.png)
+The first version checks the Gray-coded QPSK mapping, unit average symbol energy, noiseless demodulation, and Monte Carlo BER/SER against the exact AWGN expressions.
 
-### v1.1: RRC pulse shaping
-| Check | Result |
-|---|---|
-| Combined RRC pulse: Nyquist inter-symbol interference | below 5.1e-4 at all symbol offsets |
-| Noiseless round trip | RMS EVM of -50.8 dB (set by the truncated RRC filter) |
-| BER vs exact | agrees within statistics (pooled 12-seed check at 6 and 9 dB within 1 sigma) |
+The BER simulation accumulates blocks until it observes at least 100 bit errors or reaches a maximum of 500 million bits per SNR point. This avoids treating high-SNR points with only a handful of errors as precise estimates.
 
-![v1.1 Nyquist pulse and baseband spectrum](Scripts/v1.02/figures/v1_1_pulse_spectrum.png)
-![v1.1 eye diagrams and matched-filter constellation](Scripts/v1.02/figures/v1_1_eye_constellation.png)
-![v1.1 BER versus exact theory](Scripts/v1.02/figures/v1_1_ber.png)
+At 11 dB, the run recorded 100 bit errors in 406 million bits:
 
----
+| Quantity | Result |
+|---|---:|
+| Simulated BER | 2.463 × 10⁻⁷ |
+| Analytical BER | 2.613 × 10⁻⁷ |
+| Observed bit errors | 100 |
+| Simulated bits | 406,000,000 |
 
-## The link study (v2)
+### V1.1 — RRC pulse shaping and matched filtering
 
-A 56 GBaud (112 Gb/s) RRC-QPSK signal passes through a dispersive channel, then AWGN, then optional ideal EDC. The characteristic length is the dispersion length L_D = T_s^2 / |beta_2|.
+The second version adds an oversampled baseband signal chain with `SPS = 8`, an RRC filter spanning 10 symbols on either side, and roll-off factor `alpha = 0.35`.
 
-| Channel | beta_2 source | L_D at 56 GBaud |
-|---|---|---|
-| SOI strip, 500 x 220 nm, TE0 (EIM + Sellmeier) | about +1290 ps^2/km | about 247 m |
-| Standard single-mode fibre, D = 17 ps/(nm km) | about -21.7 ps^2/km | about 14.7 km |
+| Validation | Measured result | Acceptance criterion |
+|---|---:|---:|
+| Combined RRC matched-filter peak | 1.000000000000 | 1, within numerical tolerance |
+| Maximum residual Nyquist ISI | 5.046 × 10⁻⁴ | below 1 × 10⁻³ |
+| Noiseless TX/RX RMS EVM | −50.82 dB | below −45 dB |
+| Transmit PSD | Welch estimate with Hann window | Frequency axis normalized to symbol rate |
 
-- **On chip:** for 1 to 10 cm of waveguide, L / L_D is 4e-5 to 4e-4 (2.0e-4 at 5 cm). The BER curve lies on the ideal AWGN curve and EDC is not needed.
-- **In fibre, uncompensated:** the BER is limited by inter-symbol interference, not noise. It stays near 0.17 at 5 km (0.34 L_D) and near 0.34 at 9 km (0.61 L_D) for every Eb/N0 from 0 to 11 dB, so raising the signal power does not help. The receiver here is a plain matched filter with a single decision and no adaptive equaliser, so these floors describe "no compensation at all".
-- **In fibre, with ideal EDC:** at 12 km (0.82 L_D) the BER returns to the ideal AWGN curve.
-- **EDC recovery holds by construction.** Dispersion is a unitary (all-pass) operation and the noise is added after it, so exact inversion must recover the AWGN curve. The noiseless EVM after EDC is the -50.8 dB RRC floor, even at 10 L_D. This is a consistency check, not a performance claim.
-- The Monte Carlo stopping rule collects at least 100 bit errors per point. Points that reach the bit cap with fewer errors are drawn with hollow markers.
-- The dispersion filter was checked separately against the Gaussian-pulse broadening law, T(L) = T0 sqrt(1 + (L/L_D)^2).
+The BER sweep uses 250,000-bit blocks, stops after at least 100 bit errors per SNR point, and has a 100-million-bit cap. At 10 dB, the simulation recorded 101 errors in 26.25 million bits, giving a BER of 3.848 × 10⁻⁶; the analytical value is 3.872 × 10⁻⁶.
 
-![BER versus Eb/N0](Scripts/v2.0/figures/v2_ber.png)
-![Constellations: chip, fibre, fibre with EDC](Scripts/v2.0/figures/v2_constellations.png)
+### V2.0 — Dispersive optical link
 
----
+V2.0 models a 56-GBaud (112-Gb/s gross, uncoded) QPSK signal with RRC pulse shaping. The signal propagates through either an SOI strip waveguide or standard single-mode fibre. Chromatic dispersion is represented by the second-order frequency-domain transfer function
 
-## Repository layout
+\[
+H(\omega)=\exp\left(-j\frac{\beta_2 L\omega^2}{2}\right).
+\]
 
-```
-Scripts/
-    V1.01/
-        modem.py             symbol-rate QPSK + AWGN
-        validate_v1.py       verification
-        figures/             saved plots
-    V1.02/
-        modem_v1_1.py        RRC pulse shaping, matched filter
-        validate_v1_1.py     verification
-        figures/             saved plots
-    V2.0/
-        modem_v1_1.py        modem from v1.1 (copy)
-        optical_channel.py   waveguide / fibre dispersion, dispersive channel, EDC
-        validate_v2.py       link study (waveguide vs fibre)
-        solver.py            1D slab mode solver (copied from Optical-Waveguide-Simulation)
-        eim.py               effective-index method (copied from Optical-Waveguide-Simulation)
-        figures/             saved plots
+The link model then adds AWGN and optionally applies ideal inverse dispersion compensation.
 
-requirements.txt             numpy, scipy, matplotlib
-LICENSE                      MIT
-README.md
-```
+#### Waveguide and fibre parameters
 
-`solver.py` and `eim.py` are developed and validated in the separate repository [Optical-Waveguide-Simulation](https://github.com/KarimFakhfakh/Optical-Waveguide-Simulation). They are copied here so that this repository runs on its own.
+| Quantity | SOI strip waveguide | Standard single-mode fibre |
+|---|---:|---:|
+| Model | 500 × 220 nm, quasi-TE, EIM + Sellmeier material indices | Standard fibre at 1550 nm |
+| Dispersion parameter, `D` | approximately −1014 ps/(nm·km) | +17 ps/(nm·km) |
+| Group-velocity dispersion, `beta2` | approximately +1293 ps²/km | approximately −21.68 ps²/km |
+| Symbol-rate dispersion length at 56 GBaud | approximately 246.6 m | approximately 14.71 km |
 
----
+For the 5-cm SOI example, the ratio `L/L_D` is approximately 2.03 × 10⁻⁴. The assumed propagation loss of 1.5 dB/cm is used only as contextual information; loss is **not** applied in the simulated signal chain.
+
+#### Numerical validation
+
+The V2.0 validation script performs several checks before running the BER sweeps:
+
+- **EIM grid convergence:** refining the lateral grid from 0.005 µm to 0.0025 µm changes the fundamental effective index by approximately 2.38 × 10⁻⁶ for quasi-TE and 7.87 × 10⁻⁶ for quasi-TM.
+- **Scalar solver convergence:** refining the 2D scalar finite-difference grid from 0.01 µm to 0.005 µm changes the effective index by approximately 4.64 × 10⁻⁴. Enlarging the cladding box from 0.5 µm to 1.0 µm changes it by approximately 9.08 × 10⁻⁵.
+- **Dispersion convergence:** the total-dispersion result changes by approximately 0.0003% between the two finest wavelength steps and 0.0022% between the two finest spatial grids in the tested sweeps. The waveguide-only contribution is smaller and relatively more sensitive, with corresponding changes of approximately 0.10% and 0.32%.
+- **Gaussian pulse broadening:** the FFT dispersion filter is checked against the analytical Gaussian broadening ratio \(T(L)/T_0=\sqrt{1+(L/L_D)^2}\) at `L/L_D = 0`, `0.5`, `1`, and `2`. The measured ratios match the analytical values to the displayed precision, and pulse energy is conserved in the test.
+- **EDC recovery:** with noise disabled, inverse dispersion compensation gives a normalized RMS EVM of approximately −50.84 dB at both 0.8 and 10 symbol-rate dispersion lengths. This is a numerical inverse-consistency test, not a real-world EDC performance claim.
+
+The independent 2D scalar reference and EIM do not agree closely for this high-index-contrast geometry: the converged EIM quasi-TE result is approximately 2.4932, the quasi-TM result is approximately 1.8482, and the scalar result is approximately 2.6145. The scalar solver is an independent scalar approximation, **not** a full-vectorial electromagnetic reference. The comparison is reported to expose model differences; it is not presented as proof that either model is physically exact.
+
+#### Link-level behaviour
+
+- **On-chip SOI, 5 cm:** the BER curve follows the ideal AWGN QPSK curve over the simulated range; dispersion is negligible at this length in the model.
+- **Fibre, no EDC:** the uncompensated BER is dominated by dispersion-induced inter-symbol interference. It is approximately 0.17 at 5 km and approximately 0.34 at 9 km over the tested `Eb/N0` range. The receiver uses a matched filter and symbol-rate hard decisions, without an adaptive equalizer.
+- **Fibre, ideal EDC:** at 12 km (approximately 0.82 symbol-rate dispersion lengths), the BER returns close to the ideal AWGN curve because the model applies the inverse dispersion response.
+- **Monte Carlo limits:** each BER point targets at least 100 bit errors and is capped at 15 million bits. Points that reach the cap before observing 100 errors are explicitly labelled `MAX_BITS (<100 err)`; these points should be interpreted as lower-statistics estimates.
+
+## Figures
+
+The validation scripts currently display their plots with Matplotlib. They do not automatically save screenshots or PNG files. Screenshots can be added here after they have been captured and committed to the corresponding `figures/` directories:
+
+- `Scripts/V1.01/figures/`
+- `Scripts/V1.02/figures/`
+- `Scripts/V2.0/figures/`
 
 ## Installation and usage
 
-**Requirements:** Python 3.10 or later and `git`. The packages (NumPy, SciPy, Matplotlib; see `requirements.txt`) are installed into a virtual environment inside the project folder, so nothing depends on what is already on your machine and nothing outside the folder is changed.
+Requirements: Python 3.10 or later, NumPy, SciPy, and Matplotlib.
 
-Pick the section for your terminal. Run the setup from the **main folder** (the one containing `requirements.txt`). Each version runs from inside its own folder (`Scripts/v1.01`, `Scripts/v1.02`, `Scripts/v2.0`).
+### Ubuntu / Linux
 
-### If you're on Ubuntu terminal
+From the repository root:
 
 ```bash
-# 1. get the code
 git clone https://github.com/KarimFakhfakh/QPSK-Simulation.git
 cd QPSK-Simulation
-
-# 2. create the environment and install the packages (main folder)
 python3 -m venv venv
 source venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Run each version from its own folder with step 3:
+Run each validation script from its version directory:
 
 ```bash
 cd Scripts/V1.01
 python3 validate_v1.py
 cd ../..
+
 cd Scripts/V1.02
 python3 validate_v1_1.py
 cd ../..
+
 cd Scripts/V2.0
 python3 validate_v2.py
-cd ../..
 ```
 
-Each script prints its tables and then opens its plots in windows. To only save the PNG files in the version's `figures/` folder, without windows, put `MPLBACKEND=Agg` in front of the command, as in step 3.
+V2.0 performs the numerical convergence checks, Gaussian pulse test, EDC checks, and Monte Carlo link simulations. It takes longer than the first two versions because it runs multiple fibre-link scenarios.
 
-### Check that it works
+### Windows PowerShell
 
-Step 3 prints a table of simulated and exact bit error rates for Eb/N0 from 0 to 11 dB, and writes two PNG files (`v1_ber.png`, `v1_constellations.png`) to `Scripts/v1.01/figures/`. The simulated column follows the exact column within the Monte Carlo noise, and it is normal for the last rows (10 and 11 dB, with very few errors) to differ more. The warning "FigureCanvasAgg is non-interactive" is expected here. The v2.0 run saves `v2_dispersion.png`, `v2_constellations.png` and `v2_ber.png` to `Scripts/v2.0/figures/`.
-
----
-
-## Troubleshooting
-
-**The plot window opens but stays blank (WSL on Windows).** The window appears, with the Linux icon, but no graph is drawn. This is a graphics problem in WSLg, not a problem in the code. Try, in this order:
-
-1. Update WSL. In **PowerShell on Windows** (not Ubuntu) run `wsl --update`, then `wsl --shutdown`, and reopen Ubuntu. This fixed it in testing.
-2. Use software rendering: `export LIBGL_ALWAYS_SOFTWARE=1`, then run the script again.
-3. Use the Tk backend: `sudo apt install python3-tk`, then `MPLBACKEND=TkAgg python validate_v1.py`.
-
-**No display available, or you only want the images.** Every validation script can save its plots without a window:
-
-```bash
-MPLBACKEND=Agg python validate_v1.py
-```
-
-The PNG files are written to the `figures/` folder next to the script.
-
-**`ModuleNotFoundError: No module named 'numpy'`, or `scipy`.** The virtual environment is not active. In bash run `source venv/bin/activate` from the main folder and try again. In PowerShell call `..\..\venv\Scripts\python.exe` as shown above.
-
-**`python3` does not work in PowerShell.** On Windows `python3` is only a Microsoft Store placeholder. Use `py`.
-
-**`validate_v2.py` seems stuck.** It is not: the Monte Carlo runs about 2 minutes.
-
----
-
-## Method in brief
-
-**QPSK.** Gray-coded symbols with unit average energy (Es = 1, Eb = 0.5). Complex AWGN has variance N0/2 per dimension, with N0 set from Eb/N0. The exact BER is 0.5 erfc(sqrt(Eb/N0)).
-
-**Pulse shaping (v1_1).** Symbols are upsampled and filtered with a unit-energy RRC filter; the receiver uses the matched RRC filter, compensates the total group delay, and samples once per symbol. The combined response is a raised cosine, which has zero inter-symbol interference at the sampling instants.
-
-**Dispersion (v2).** A linear channel H(w) = exp(-j beta_2 w^2 L / 2), applied by FFT with zero padding so dispersed pulse tails are preserved. beta_2 comes from n_eff(lambda) of the waveguide solver, using D = -(lambda/c) d^2 n_eff / d lambda^2 and beta_2 = -lambda^2 D / (2 pi c). For silicon and silica the refractive indices follow the Sellmeier equations. Fibre uses the standard D = 17 ps/(nm km).
-
----
-
-## Limitations
-
-**Link model**
-- Baseband equivalent of a single polarisation, with ideal timing and carrier recovery.
-- AWGN is added after dispersion, so ideal EDC recovers the AWGN curve exactly.
-- No nonlinearity, laser phase noise, converter quantisation or equaliser adaptation.
-- On-chip loss (assumed 1.5 dB/cm, typical range 1 to 3 dB/cm for 220 nm silicon strips) is used only to argue about realistic lengths; it is not part of the simulated signal chain.
-
-**Waveguide dispersion**
-- The silicon strip is modelled with the effective-index method, which is approximate at high index contrast. For 500 x 220 nm it gives n_eff = 2.49 and n_g = 4.03 (with material dispersion). These values have not been compared with a full-vectorial solver, so treat them as estimates (see the roadmap).
-- Dispersion D is a second derivative of n_eff, so it is much more sensitive to this error than n_eff itself. In the SOI result, the silicon material term (about -880 ps/(nm km)) dominates the total, and the EIM waveguide term (about -6 ps/(nm km)) is probably unreliable. The conclusion that L_D is in the range of hundreds of metres does not depend on it, but the value of beta_2 should be read as an estimate.
-
----
-
-## Roadmap
-
-- Laser phase noise and carrier recovery, with the penalty compared against theory.
-- Adaptive equalisation instead of ideal EDC.
-- A propagation-loss model in place of the assumed 1.5 dB/cm.
-- Compare dispersion against a full-vectorial open-source mode solver.
-
----
-
-## References
-
-- C. D. Salzberg and J. J. Villa, "Infrared refractive indexes of silicon, germanium and modified selenium glass," J. Opt. Soc. Am. 47, 244 (1957), Sellmeier data for silicon.
-- I. H. Malitson, "Interspecimen comparison of the refractive index of fused silica," J. Opt. Soc. Am. 55, 1205 (1965), Sellmeier data for silica.
-- https://semiengineering.com/wp-content/uploads/2026/10/eBook-Photonics-2026.pdf
-
----
-
-## Author and development notes
-
-Written by Karim Fakhfakh ([@KarimFakhfakh](https://github.com/KarimFakhfakh)) as a learning and portfolio project. The code was developed with AI assistance for design discussion, code review and numerical cross-checks; all results above were reproduced by running the scripts in this repository.
-
-## License
-
-MIT. See [`LICENSE`](LICENSE).# QPSK Simulator
-
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
-
-A Python simulator of a QPSK link, built in three versions: from a symbol-rate modem over AWGN, to an oversampled root-raised-cosine (RRC) transceiver, to a **dispersive optical link** that applies the chromatic dispersion of a silicon waveguide and of optical fibre to a 56 GBaud signal.
-
-**Main finding.** At 56 GBaud, chromatic dispersion in an on-chip silicon waveguide is negligible: its dispersion length is a few hundred metres, while a chip is centimetres long (L / L_D of about 1e-4). Over standard single-mode fibre the same signal is badly distorted after a few kilometres and needs electronic dispersion compensation (EDC).
-
-Every stage is checked against an exact result or an independent method. Approximations are stated in [Limitations](#limitations).
-
----
-
-## Contents
-
-- [Version history](#version-history)
-- [Validation results](#validation-results)
-- [The link study (v2)](#the-link-study-v20)
-- [Repository layout](#repository-layout)
-- [Installation and usage](#installation-and-usage)
-- [Troubleshooting](#troubleshooting)
-- [Method in brief](#method-in-brief)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [References](#references)
-
----
-
-## Version history
-
-Each version lives in its own folder and is a self-contained, runnable snapshot. Run the scripts from inside the folder.
-
-| Folder | What it adds | Main files | Check it with |
-|---|---|---|---|
-| [`v1/`](v1) | Symbol-rate Gray-coded QPSK over complex AWGN. Monte Carlo BER and SER against the exact formula. | `modem.py` | `validate_v1.py` |
-| [`v1_1/`](v1_1) | Oversampled chain with RRC pulse shaping and a matched filter. Nyquist zero-ISI, EVM and eye-diagram checks. | `modem_v1_1.py` | `validate_v1_1.py` |
-| [`v2/`](v2) | A dispersive channel built from a waveguide mode solver: silicon waveguide against fibre at 56 GBaud, with ideal EDC. **Latest version.** | `optical_channel.py`, `solver.py`, `eim.py` | `validate_v2.py` |
-
-Version 2.0 builds on v1.1, so `v2/` contains its own copy of `modem_v1_1.py`. The duplication is deliberate: each folder runs without the others.
-
----
-
-## Validation results
-
-### v1.0: symbol-rate QPSK
-| Check | Result |
-|---|---|
-| Constellation energy and Gray mapping | Es = 1, noiseless round trip exact |
-| BER and SER vs exact 0.5 erfc(sqrt(Eb/N0)), 0 to 11 dB | agree within Monte Carlo statistics |
-
-![v1.0 BER and SER versus exact theory](v1/figures/v1_ber.png)
-![v1.0 constellations at three noise levels](v1/figures/v1_constellations.png)
-
-### v1.1: RRC pulse shaping
-| Check | Result |
-|---|---|
-| Combined RRC pulse: Nyquist inter-symbol interference | below 5.1e-4 at all symbol offsets |
-| Noiseless round trip | RMS EVM of -50.8 dB (set by the truncated RRC filter) |
-| BER vs exact | agrees within statistics (pooled 12-seed check at 6 and 9 dB within 1 sigma) |
-
-![v1.1 Nyquist pulse and baseband spectrum](v1_1/figures/v1_1_pulse_spectrum.png)
-![v1.1 eye diagrams and matched-filter constellation](v1_1/figures/v1_1_eye_constellation.png)
-![v1.1 BER versus exact theory](v1_1/figures/v1_1_ber.png)
-
----
-
-## The link study (v2)
-
-A 56 GBaud (112 Gb/s) RRC-QPSK signal passes through a dispersive channel, then AWGN, then optional ideal EDC. The characteristic length is the dispersion length L_D = T_s^2 / |beta_2|.
-
-| Channel | beta_2 source | L_D at 56 GBaud |
-|---|---|---|
-| SOI strip, 500 x 220 nm, TE0 (EIM + Sellmeier) | about +1290 ps^2/km | about 247 m |
-| Standard single-mode fibre, D = 17 ps/(nm km) | about -21.7 ps^2/km | about 14.7 km |
-
-- **On chip:** for 1 to 10 cm of waveguide, L / L_D is 4e-5 to 4e-4 (2.0e-4 at 5 cm). The BER curve lies on the ideal AWGN curve and EDC is not needed.
-- **In fibre, uncompensated:** the BER is limited by inter-symbol interference, not noise. It stays near 0.17 at 5 km (0.34 L_D) and near 0.34 at 9 km (0.61 L_D) for every Eb/N0 from 0 to 11 dB, so raising the signal power does not help. The receiver here is a plain matched filter with a single decision and no adaptive equaliser, so these floors describe "no compensation at all".
-- **In fibre, with ideal EDC:** at 12 km (0.82 L_D) the BER returns to the ideal AWGN curve.
-- **EDC recovery holds by construction.** Dispersion is a unitary (all-pass) operation and the noise is added after it, so exact inversion must recover the AWGN curve. The noiseless EVM after EDC is the -50.8 dB RRC floor, even at 10 L_D. This is a consistency check, not a performance claim.
-- The Monte Carlo stopping rule collects at least 100 bit errors per point. Points that reach the bit cap with fewer errors are drawn with hollow markers.
-- The dispersion filter was checked separately against the Gaussian-pulse broadening law, T(L) = T0 sqrt(1 + (L/L_D)^2).
-
-![BER versus Eb/N0](v2/figures/v2_ber.png)
-![Constellations: chip, fibre, fibre with EDC](v2/figures/v2_constellations.png)
-
----
-
-## Repository layout
-
-```
-Scripts
-    v1.01/
-        modem.py             symbol-rate QPSK + AWGN
-        validate_v1.py       verification
-        figures/             saved plots
-    v1.02/
-        modem_v1_1.py        RRC pulse shaping, matched filter
-        validate_v1_1.py     verification
-        figures/             saved plots
-    v2.0/
-        modem_v1_1.py        modem from v1.1 (copy)
-        optical_channel.py   waveguide / fibre dispersion, dispersive channel, EDC
-        validate_v2.py       link study (waveguide vs fibre)
-        solver.py            1D slab mode solver (copied from Optical-Waveguide-Simulation)
-        eim.py               effective-index method (copied from Optical-Waveguide-Simulation)
-        figures/             saved plots
-
-requirements.txt             numpy, scipy, matplotlib
-LICENSE                      MIT
-README.md
-```
-
-`solver.py` and `eim.py` are developed and validated in the separate repository [Optical-Waveguide-Simulation](https://github.com/KarimFakhfakh/Optical-Waveguide-Simulation). They are copied here so that this repository runs on its own.
-
----
-
-## Installation and usage
-
-**Requirements:** Python 3.10 or later and `git`. The packages (NumPy, SciPy, Matplotlib; see `requirements.txt`) are installed into a virtual environment inside the project folder, so nothing depends on what is already on your machine and nothing outside the folder is changed.
-
-Pick the section for your terminal. Run the setup from the **main folder** (the one containing `requirements.txt`). Each version runs from inside its own folder (`v1`, `v1_1`, `v2`).
-
-### If you're on Ubuntu terminal
-
-```bash
-# 1. get the code
-git clone https://github.com/KarimFakhfakh/QPSK-Simulation.git
-cd QPSK-Simulation
-
-# 2. create the environment and install the packages (main folder)
-python3 -m venv venv
-source venv/bin/activate
-python -m pip install -r requirements.txt
-
-# 3. test the installation: v1.0 takes a few seconds and opens no window
-cd v1
-MPLBACKEND=Agg python validate_v1.py
-cd ..
-```
-
-On Ubuntu or Debian, if `python3 -m venv` fails with "ensurepip is not available", run `sudo apt install python3-venv` first. In a new terminal, activate the environment again with `source venv/bin/activate` (from the main folder) before running anything.
-
-Run each version from its own folder:
-
-```bash
-cd v1   && python validate_v1.py   && cd ..     # v1.0
-cd v1_1 && python validate_v1_1.py && cd ..     # v1.1
-cd v2   && python validate_v2.py   && cd ..     # v2.0, waveguide and fibre link (about 2 minutes)
-```
-
-Each script prints its tables and then opens its plots in windows. To only save the PNG files in the version's `figures/` folder, without windows, put `MPLBACKEND=Agg` in front of the command, as in step 3.
-
-### If you're on Windows PowerShell
-
-On Windows, use `py` (not `python3`) and backslashes. `source` does not exist in PowerShell. The commands below call the environment's Python directly, so you never need to activate it and script permissions are not an issue.
+From the repository root:
 
 ```powershell
-# 1. get the code
 git clone https://github.com/KarimFakhfakh/QPSK-Simulation.git
 cd QPSK-Simulation
-
-# 2. create the environment and install the packages (main folder)
 py -m venv venv
 venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# 3. test the installation: v1.0 takes a few seconds and opens no window
-cd v1
-$env:MPLBACKEND="Agg"
-..\venv\Scripts\python.exe validate_v1.py
-cd ..
 ```
 
-Run each version from its own folder (the `MPLBACKEND` setting from step 3 stays active in this window and saves PNG files without windows; run `Remove-Item Env:MPLBACKEND` to get plot windows instead):
+Run a script from its version directory using the virtual environment's Python executable. For example:
 
 ```powershell
-cd v1;   ..\venv\Scripts\python.exe validate_v1.py;   cd ..
-cd v1_1; ..\venv\Scripts\python.exe validate_v1_1.py; cd ..
-cd v2;   ..\venv\Scripts\python.exe validate_v2.py;   cd ..
+cd Scripts\V1.01
+..\..\venv\Scripts\python.exe validate_v1.py
 ```
 
-No git? On the repository page choose Code, then Download ZIP, extract it, and open the terminal in the extracted folder instead of the `git clone` step. Python is missing on Windows? Install it from python.org and tick "Add python.exe to PATH".
+Use the analogous path for `V1.02` and `V2.0`.
 
-### Check that it works
+## Matplotlib display notes
 
-Step 3 prints a table of simulated and exact bit error rates for Eb/N0 from 0 to 11 dB, and writes two PNG files (`v1_ber.png`, `v1_constellations.png`) to `v1/figures/`. The simulated column follows the exact column within the Monte Carlo noise, and it is normal for the last rows (10 and 11 dB, with very few errors) to differ more. The warning "FigureCanvasAgg is non-interactive" is expected here. The v2.0 run saves `v2_dispersion.png`, `v2_constellations.png` and `v2_ber.png` to `v2/figures/`.
-
----
-
-## Troubleshooting
-
-**The plot window opens but stays blank (WSL on Windows).** The window appears, with the Linux icon, but no graph is drawn. This is a graphics problem in WSLg, not a problem in the code. Try, in this order:
-
-1. Update WSL. In **PowerShell on Windows** (not Ubuntu) run `wsl --update`, then `wsl --shutdown`, and reopen Ubuntu. This fixed it in testing.
-2. Use software rendering: `export LIBGL_ALWAYS_SOFTWARE=1`, then run the script again.
-3. Use the Tk backend: `sudo apt install python3-tk`, then `MPLBACKEND=TkAgg python validate_v1.py`.
-
-**No display available, or you only want the images.** Every validation script can save its plots without a window:
-
-```bash
-MPLBACKEND=Agg python validate_v1.py
-```
-
-The PNG files are written to the `figures/` folder next to the script.
-
-**`ModuleNotFoundError: No module named 'numpy'`, or `scipy`.** The virtual environment is not active. In bash run `source venv/bin/activate` from the main folder and try again. In PowerShell call `..\venv\Scripts\python.exe` as shown above.
-
-**`python3` does not work in PowerShell.** On Windows `python3` is only a Microsoft Store placeholder. Use `py`.
-
-**`validate_v2.py` seems stuck.** It is not: the Monte Carlo runs about 2 minutes.
-
----
+The scripts use `plt.show()` to display their figures. An interactive Matplotlib backend is required to open plot windows. If the terminal reports that `FigureCanvasAgg` is non-interactive, the script may still complete its calculations, but `plt.show()` will not open an interactive window. On Ubuntu, installing a GUI backend such as Tk (`sudo apt install python3-tk`) and running with `MPLBACKEND=TkAgg` may help, provided a graphical display is available.
 
 ## Method in brief
 
-**QPSK.** Gray-coded symbols with unit average energy (Es = 1, Eb = 0.5). Complex AWGN has variance N0/2 per dimension, with N0 set from Eb/N0. The exact BER is 0.5 erfc(sqrt(Eb/N0)).
+**QPSK and AWGN.** Gray-coded QPSK symbols have unit average symbol energy (`Es = 1`, `Eb = 0.5`). Complex AWGN is calibrated from `Eb/N0`. The theoretical BER for Gray-coded QPSK in AWGN is
 
-**Pulse shaping (v1_1).** Symbols are upsampled and filtered with a unit-energy RRC filter; the receiver uses the matched RRC filter, compensates the total group delay, and samples once per symbol. The combined response is a raised cosine, which has zero inter-symbol interference at the sampling instants.
+\[
+P_b=\frac{1}{2}\operatorname{erfc}\left(\sqrt{E_b/N_0}\right).
+\]
 
-**Dispersion (v2).** A linear channel H(w) = exp(-j beta_2 w^2 L / 2), applied by FFT with zero padding so dispersed pulse tails are preserved. beta_2 comes from n_eff(lambda) of the waveguide solver, using D = -(lambda/c) d^2 n_eff / d lambda^2 and beta_2 = -lambda^2 D / (2 pi c). For silicon and silica the refractive indices follow the Sellmeier equations. Fibre uses the standard D = 17 ps/(nm km).
+**Pulse shaping.** The QPSK symbols are upsampled and filtered by a unit-energy RRC pulse. The receiver applies the matched RRC filter, compensates for the combined group delay, and samples once per symbol.
 
----
+**Waveguide dispersion.** The effective index is estimated with the Effective Index Method (EIM). Silicon and fused-silica refractive indices are calculated from Sellmeier models. The dispersion parameter is obtained from the wavelength curvature of effective index, and `beta2` is calculated from `D`.
+
+**Fibre dispersion.** The fibre model uses `D = 17 ps/(nm·km)` at 1550 nm. Dispersion is applied in the frequency domain with zero padding to preserve the dispersed pulse tails.
 
 ## Limitations
 
-**Link model**
-- Baseband equivalent of a single polarisation, with ideal timing and carrier recovery.
-- AWGN is added after dispersion, so ideal EDC recovers the AWGN curve exactly.
-- No nonlinearity, laser phase noise, converter quantisation or equaliser adaptation.
-- On-chip loss (assumed 1.5 dB/cm, typical range 1 to 3 dB/cm for 220 nm silicon strips) is used only to argue about realistic lengths; it is not part of the simulated signal chain.
-
-**Waveguide dispersion**
-- The silicon strip is modelled with the effective-index method, which is approximate at high index contrast. For 500 x 220 nm it gives n_eff = 2.49 and n_g = 4.03 (with material dispersion). These values have not been compared with a full-vectorial solver, so treat them as estimates (see the roadmap).
-- Dispersion D is a second derivative of n_eff, so it is much more sensitive to this error than n_eff itself. In the SOI result, the silicon material term (about -880 ps/(nm km)) dominates the total, and the EIM waveguide term (about -6 ps/(nm km)) is probably unreliable. The conclusion that L_D is in the range of hundreds of metres does not depend on it, but the value of beta_2 should be read as an estimate.
-
----
+- The optical link is a single-polarization baseband model with ideal timing and carrier recovery.
+- The channel includes second-order chromatic dispersion and AWGN, but not Kerr nonlinearity, laser phase noise, polarization effects, converter quantization, or adaptive equalizer behaviour.
+- AWGN is added after dispersion. The ideal EDC operation is therefore an inverse all-pass filter applied to the signal-plus-noise waveform; this setup is useful for checking the implementation but does not model all practical receiver impairments.
+- The SOI effective-index method is an approximation, particularly for high-index-contrast silicon waveguides. Numerical convergence does not remove this physical model error.
+- The scalar 2D solver is not full-vectorial and does not provide a definitive validation of the EIM result.
+- The assumed SOI propagation loss (1.5 dB/cm) is not part of the simulated waveform. The BER comparison therefore isolates dispersion effects rather than predicting a complete on-chip link budget.
+- The BER estimates that hit the maximum bit count before collecting 100 errors have greater statistical uncertainty.
 
 ## Roadmap
 
-- Laser phase noise and carrier recovery, with the penalty compared against theory.
-- Adaptive equalisation instead of ideal EDC.
-- A propagation-loss model in place of the assumed 1.5 dB/cm.
-- Compare dispersion against a full-vectorial open-source mode solver.
-
----
+- Compare the SOI waveguide results with a full-vectorial open-source mode solver.
+- Add propagation loss directly to the signal chain and evaluate its impact on received power and BER.
+- Replace ideal EDC with a practical frequency-domain or time-domain equalizer.
+- Add laser phase noise, carrier recovery, and nonlinear propagation effects.
 
 ## References
 
-- C. D. Salzberg and J. J. Villa, "Infrared refractive indexes of silicon, germanium and modified selenium glass," J. Opt. Soc. Am. 47, 244 (1957), Sellmeier data for silicon.
-- I. H. Malitson, "Interspecimen comparison of the refractive index of fused silica," J. Opt. Soc. Am. 55, 1205 (1965), Sellmeier data for silica.
-- https://semiengineering.com/wp-content/uploads/2026/10/eBook-Photonics-2026.pdf
-
----
+- C. D. Salzberg and J. J. Villa, “Infrared refractive indexes of silicon, germanium and modified selenium glass,” *Journal of the Optical Society of America*, 47, 244 (1957). Silicon refractive-index data.
+- I. H. Malitson, “Interspecimen comparison of the refractive index of fused silica,” *Journal of the Optical Society of America*, 55, 1205 (1965). Fused-silica refractive-index data.
+- [Optical-Waveguide-Simulation](https://github.com/KarimFakhfakh/Optical-Waveguide-Simulation), the separate repository from which the waveguide solver and EIM code were developed and adapted.
 
 ## Author and development notes
 
-Written by Karim Fakhfakh ([@KarimFakhfakh](https://github.com/KarimFakhfakh)) as a learning and portfolio project. The code was developed with AI assistance for design discussion, code review and numerical cross-checks; all results above were reproduced by running the scripts in this repository.
+Created by Karim Fakhfakh ([@KarimFakhfakh](https://github.com/KarimFakhfakh)) as a learning and portfolio project. AI tools were used for design discussion, code review, and numerical cross-checking. The validation results described above were reproduced by running the scripts locally.
 
 ## License
 
