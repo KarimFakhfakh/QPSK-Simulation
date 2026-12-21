@@ -133,9 +133,7 @@ source venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-On Ubuntu or Debian, if `python3 -m venv` fails with "ensurepip is not available", run `sudo apt install python3-venv` first. In a new terminal, activate the environment again with `source venv/bin/activate` (from the main folder) before running anything.
-
-Run each version from its own folder:
+Run each version from its own folder with step 3:
 
 ```bash
 cd Scripts/V1.01
