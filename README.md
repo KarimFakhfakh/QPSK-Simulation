@@ -172,7 +172,8 @@ python3 validate_v2.py           # v2.0, waveguide and fibre link (about 2 minut
 
 ## Author and development notes
 
-Written by Karim Fakhfakh ([@KarimFakhfakh](https://github.com/KarimFakhfakh)) as a learning and portfolio project. The code was developed with AI assistance (Claude, from Anthropic) for design discussion, code review and numerical cross-checks; all results above were reproduced by running the scripts in this repository.
+Written by Karim Fakhfakh ([@KarimFakhfakh](https://github.com/KarimFakhfakh)) as a learning and portfolio project. The code was developed with AI assistance for design discussion, code review and numerical cross-checks.
+all results above were reproduced by running the scripts in this repository.
 
 ## License
 
