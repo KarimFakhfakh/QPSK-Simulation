@@ -101,7 +101,7 @@ The validation scripts currently display their plots with Matplotlib. They do no
 
 Requirements: Python 3.10 or later, NumPy, SciPy, and Matplotlib.
 
-### Ubuntu / Linux
+### If you're using Ubuntu Terminal
 
 From the repository root:
 
@@ -129,26 +129,6 @@ python3 validate_v2.py
 ```
 
 V2.0 performs the numerical convergence checks, Gaussian pulse test, EDC checks, and Monte Carlo link simulations. It takes longer than the first two versions because it runs multiple fibre-link scenarios.
-
-### Windows PowerShell
-
-From the repository root:
-
-```powershell
-git clone https://github.com/KarimFakhfakh/QPSK-Simulation.git
-cd QPSK-Simulation
-py -m venv venv
-venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-Run a script from its version directory using the virtual environment's Python executable. For example:
-
-```powershell
-cd Scripts\V1.01
-..\..\venv\Scripts\python.exe validate_v1.py
-```
-
-Use the analogous path for `V1.02` and `V2.0`.
 
 ## Matplotlib display notes
 
